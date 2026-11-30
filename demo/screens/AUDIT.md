@@ -1,7 +1,7 @@
-# Venn: user research audit (19 Nov 2026)
+# Venn: scenario-based interface walkthrough (19 Nov 2026)
 
-**Method.** I walked every screen as two first-time users:
-- **Linda**, a design lead using the sample.
+**Method.** The author inspected screens from two hypothetical first-time-user perspectives (no participant study):
+- **A design lead** using the sample.
 - **A designer bringing their own GitHub repo and Figma file.**
 
 **What I captured.**
@@ -9,7 +9,7 @@
 - The site ran against the real `penny-tokens` repo.
 - The plugin was fed a real check result. Its commit line shows `aaaaaaa` because that test result uses a placeholder commit ID, not a real one.
 
-Each finding below has evidence and a proposed fix. Severity means how much it hurts someone trying Venn for the first time.
+Each finding below has evidence and a proposed fix. Severity is the author's estimated impact on a first-time user. This is an archived development snapshot, not a current backlog or participant research report.
 
 **Status.** Fixed on 19 Nov: 1, 2, 5, 9, plus part of 4 and 20. The screenshots show the fixed versions.
 

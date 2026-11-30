@@ -1,0 +1,16 @@
+# Changelog
+
+## November 30, 2026 — repository documentation
+
+- Restructured the product overview, demo entry points and technical documentation.
+- Added explanatory diagrams and surfaced existing development screenshots.
+- Clarified verification, rollback, baseline and prototype limitations.
+- Relabelled the internal scenario walkthrough to distinguish it from participant research.
+
+## November 19, 2026 — prototype
+
+- Added one-click Penny sample setup and a public sample Figma file.
+- Refined the visual overview, commit attribution, token comparisons and plugin review.
+- Added a plugin receipt flow and automated token, plugin, backend and browser checks.
+
+See the [commit history](https://github.com/mail2tarunv-cpu/Venn/commits/main/) for individual changes. This is a dated project log, not a release version history.

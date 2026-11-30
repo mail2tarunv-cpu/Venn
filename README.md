@@ -1,63 +1,84 @@
+<p align="center">
+  <img src="demo/assets/venn-header.svg" alt="Venn — Keep design and code in sync. A design token changes from green to blue." width="960">
+</p>
+
 # Venn
 
-**Venn keeps Figma in step with your design tokens on GitHub.**
+**Keep design and code in sync.** Venn is a GitHub-first design token review tool that makes changes in code visible to designers and lets them selectively apply and verify updates in Figma.
 
-Push a change to your token file, Venn shows what no longer matches Figma, and the Venn Figma plugin applies the changes you review, reads every value back, and gives you a receipt.
+[Try the live demo](https://venn-peach-eight.vercel.app) · [Watch the 54-second walkthrough](demo/venn-walkthrough.mp4) · [Sample Figma file](https://www.figma.com/community/file/1705291296527885452) · [Technical documentation](docs/ARCHITECTURE.md)
 
-Live: https://venn-peach-eight.vercel.app · Sample tokens: https://github.com/mail2tarunv-cpu/penny-tokens
+![Tests](https://github.com/mail2tarunv-cpu/Venn/actions/workflows/test.yml/badge.svg?branch=main)
 
-**Try it in two minutes.** On the site, choose **Try the sample**. Copy the sample Figma file from Figma Community (https://www.figma.com/community/file/1705291296527885452); its variables are four pushes behind the sample tokens on purpose. Add the plugin, run Venn on your copy, choose **Use the sample**, apply the 23 changes and press **Record in Venn**.
+## Why Venn?
 
-## How it works
+When a team changes a shared design value in code — a brand colour, spacing or a corner radius — its Figma library can fall behind. A developer might change a green button to blue, while designers continue working with the old green button.
 
-1. **Intro.** Three short screens explain the loop. Skip goes straight to setup.
-2. **Connect GitHub.** A public repository and the path of its token file.
-3. **Connect Figma.** Paste your file link and install the plugin (`figma-plugin.zip`, then Plugins, Development, Import plugin from manifest in Figma Desktop).
-4. **Watch.** Venn checks GitHub about every 45 seconds while open. The Overview says how many tokens changed since Figma was last updated, lists them grouped as changed, new and removed with a before/after specimen for each, and lists every push, each opening to show what it changed. The Tokens page shows every token as a swatch or shape, with changed ones ringed in amber. The accent colour follows your primary colour token.
-5. **Apply in Figma.** The plugin groups the differences under the push that made them and shows each as a tile (colours split old and new, radii as the shape), with a before/after preview of a button and card built from the file's variables. Tick what to update and press Apply. It writes values and real variable aliases, creates missing variables you tick, reads every value back, and undoes the whole run if anything does not match.
-6. **Record in Venn.** One click opens the site with the update, and the dashboard turns green.
+Venn makes that difference visible, explains which commit introduced it, and lets the designer decide what to update. Code is the starting point; Figma changes are deliberate, not automatic.
 
-A 54-second walkthrough is in `demo/venn-walkthrough.mp4`.
+<p align="center">
+  <img src="demo/screens/09-desktop-overview-23-changes.png" alt="Venn dashboard with 23 sample token changes, before-and-after swatches and commit history" width="760">
+</p>
 
-## Token files Venn reads
+*Dashboard from the November 19 development walkthrough. The sample compares GitHub against a baseline commit; the plugin checks the actual Figma variables.*
 
-- W3C design tokens (`$value`, `$type`), including 2025.10 colour objects
-- Style Dictionary and Tokens Studio (`value`, `type`), including Tokens Studio sets (also under `values`) and `$themes`, where each theme becomes a Figma mode
-- Colours as hex, 8-digit hex with full opacity, `rgb()`; dimensions as numbers, `px` or `rem`
-- Aliases like `{color.blue.600}`, and mode values in `$extensions.modes`
-- Figma variables are matched by name, ignoring case, spaces and `.` versus `/`
+## See the workflow
 
-Checked against real public files: `NangoHQ/nango` (435 values, Light and Dark) and `highlight/highlight` (127 colours).
+| 01 · Detect | 02 · Review | 03 · Apply and verify |
+| --- | --- | --- |
+| Read the token file and its commit history. Compare the latest values with a baseline. | Show colour and numeric changes visually. In Figma, check the actual variable collection and select updates. | Write the selected values or aliases, read them back and record a receipt in the dashboard. |
 
-## Honest boundaries
+<p align="center">
+  <img src="demo/screens/37-plugin-2-check-result.png" alt="Earlier plugin review showing token specimens and selectable changes" width="310">
+  <img src="demo/screens/42-plugin-7-applied.png" alt="Earlier plugin verification screen with Record in Venn action" width="310">
+</p>
 
-- Public repositories only. Private repositories need the GitHub App and backend (`api/`), which are not configured yet.
-- Figma plugins cannot run in the background, and Figma's REST API only allows variable writes on Enterprise plans, so applying is one click in the plugin.
-- Colour and number tokens only. Typography, shadows and transparent colours are skipped, not misread.
-- One variable collection per run, chosen in the plugin. Variables that exist only in Figma are reported, never deleted.
-- Workspace and history live in this browser. Receipts record the plugin's read-back, not an independent audit.
+*Development captures of review and verification. Counts reflect those earlier test runs, not the final public sample.*
 
-## Optional backend
+## Try it yourself
 
-`api/index.js` is a serverless backend (GitHub sign-in, signed webhooks, Supabase persistence). `GET /api/status` reports `ready:false` until `.env.example` values are set and `supabase/schema.sql` is applied; every action fails closed. The web app does not depend on it.
+**Explore in your browser:** open [Venn](https://venn-peach-eight.vercel.app) and choose **Try the sample**. The prepared Penny design system contains 23 differences across four pushes. No repository setup is needed to explore the dashboard.
 
-## Develop
+**Try the full Figma workflow:** duplicate the [sample Figma file](https://www.figma.com/community/file/1705291296527885452), install the [development plugin](https://venn-peach-eight.vercel.app/figma-plugin.zip), choose **Use the sample**, review and apply changes, then select **Record in Venn**. See the [step-by-step guide](docs/GETTING_STARTED.md).
+
+## Design decisions
+
+| Decision | Reason |
+| --- | --- |
+| GitHub first | Start with the changes engineers actually commit. |
+| Visual diffs | Show what a changed colour or radius means without reading JSON. |
+| Explicit approval | A designer decides what enters the Figma library. |
+| Baseline vs. actual state | The dashboard estimates drift from commits; the plugin inspects actual variables before applying. |
+| Read-back and recovery | Verify selected writes; attempt to undo changes if the operation fails. |
+
+[Read the design rationale](docs/PRODUCT.md) · [Development walkthrough and findings](demo/screens/AUDIT.md)
+
+## Under the hood
+
+<p align="center">
+  <img src="demo/assets/architecture.svg" alt="GitHub token history feeds a shared parser used by the browser dashboard and Figma plugin. The plugin reads and writes Figma variables, then returns a receipt." width="860">
+</p>
+
+- A [shared parser](tokens.js) normalizes supported token formats, resolves aliases, compares values and handles modes. The plugin build embeds the same parser.
+- The [web dashboard](app.js) reads public GitHub history and stores the workspace and receipts in the browser.
+- The [Figma plugin](figma-plugin/code.js) checks variables, guards against stale selected changes, creates missing variables, writes aliases and verifies the result. Rollback is best effort.
+- [Automated tests](docs/TESTING.md) cover parsing, plugin behaviour, backend guards and browser flows.
+
+[Architecture and trade-offs](docs/ARCHITECTURE.md) · [Token compatibility](docs/TOKEN_COMPATIBILITY.md)
+
+## Project status
+
+Working prototype. Public repositories, opaque colours and supported numeric tokens only. One Figma variable collection per run. The web dashboard does not directly read Figma; plugin receipts are local records, not independent audits. The optional backend is not configured for the public demo. See [limitations](docs/LIMITATIONS.md).
+
+## Development
 
 ```sh
-python3 -m http.server 8000   # then open http://localhost:8000
-npm test                      # tokens, plugin, backend and browser tests (browser test needs Python Playwright)
-npm run build:plugin          # copies the token parser into the plugin and rebuilds figma-plugin.zip
+git clone https://github.com/mail2tarunv-cpu/Venn.git
+cd Venn
+python3 -m http.server 8000
+# Open http://localhost:8000
 ```
 
-Independent prototype. Not affiliated with Figma or GitHub.
+[Development setup, tests, plugin build and deployment](docs/GETTING_STARTED.md) · [Changelog](CHANGELOG.md)
 
-## Deploy
-
-The site is static. With the Vercel CLI, from this folder:
-
-```sh
-vercel link --yes --project venn
-vercel deploy --prod --yes
-```
-
-On a different Vercel account, import this GitHub repository as a new project (framework: Other, no build command). If the site moves to a new address, update `VENN_SITE` in `figma-plugin/code.js` and run `npm run build:plugin`, so "Record in Venn" opens the new address. Nothing else changes: the plugin itself only talks to GitHub.
+Designed and developed by [Tarun Venkatesan](https://tarunvenkatesan.com), with AI-assisted development. Independent prototype; not affiliated with Figma or GitHub.

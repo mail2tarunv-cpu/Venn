@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-label="Venn design token review">
+<rect width="1200" height="360" rx="22" fill="#171719"/><g font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif">
+<g fill="none" stroke="#fff" stroke-width="3"><circle cx="83" cy="77" r="21"/><circle cx="109" cy="77" r="21"/></g>
+<text x="144" y="88" font-size="34" font-weight="650" fill="#fff">Venn</text>
+<text x="62" y="170" font-size="49" font-weight="700" fill="#fff">Keep design and</text><text x="62" y="227" font-size="49" font-weight="700" fill="#fff">code in sync.</text>
+<text x="65" y="286" font-size="21" fill="#b7b7bf">GitHub-first token review for Figma</text>
+<rect x="700" y="68" width="438" height="224" rx="16" fill="#242428" stroke="#3b3b40"/>
+<text x="724" y="101" font-size="15" fill="#b7b7bf">action/primary</text><text x="1113" y="101" font-size="14" text-anchor="end" fill="#f3b84e">Changed</text>
+<text x="726" y="140" font-size="14" fill="#b7b7bf">Last synced</text><text x="943" y="140" font-size="14" fill="#b7b7bf">Code</text>
+<rect x="724" y="153" width="180" height="58" rx="9" fill="#008254"/><rect x="936" y="153" width="180" height="58" rx="9" fill="#1f5fd0"/>
+<text x="814" y="188" text-anchor="middle" font-size="18" font-weight="600" fill="#fff">Continue</text><text x="1026" y="188" text-anchor="middle" font-size="18" font-weight="600" fill="#fff">Continue</text>
+<path d="M912 182h16m-6-6 6 6-6 6" fill="none" stroke="#b7b7bf" stroke-width="2"/>
+<text x="724" y="243" font-size="15" fill="#e0e0e5" font-family="monospace">#008254</text><text x="936" y="243" font-size="15" fill="#e0e0e5" font-family="monospace">#1F5FD0</text></g></svg>

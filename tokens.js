@@ -105,29 +105,29 @@
      switches on become that theme's mode (Light, Dark, ...). Otherwise sets are merged in order. */
   function readSets(tree) {
     const order = tree.$metadata && Array.isArray(tree.$metadata.tokenSetOrder) ? tree.$metadata.tokenSetOrder : null;
-    if (!order) return collect(tree, [], undefined, {});
+    if (!order) return collect(tree, [], undefined, Object.create(null));
     const holder = order.every((n) => !tree[n]) && tree.values && typeof tree.values === 'object' ? tree.values : tree;
     const sets = order.filter((n) => holder[n] && typeof holder[n] === 'object');
     const themes = (Array.isArray(tree.$themes) ? tree.$themes : [])
-      .map((t) => ({ name: String(t.name || '').trim(), on: Object.keys(t.selectedTokenSets || {}).filter((k) => t.selectedTokenSets[k] === 'enabled') }))
-      .filter((t) => t.name && t.on.length);
+      .map((t) => ({ name: String(t.name || '').trim(), on: Object.keys(t.selectedTokenSets || {}).filter((k) => t.selectedTokenSets[k] === 'enabled'), source: Object.keys(t.selectedTokenSets || {}).filter(k => t.selectedTokenSets[k] === 'source') }))
+      .filter((t) => t.name && (t.on.length || t.source.length));
     if (themes.length < 2) {
-      const raw = {};
-      const use = themes.length === 1 ? sets.filter((n) => themes[0].on.includes(n) || (tree.$themes[0].selectedTokenSets || {})[n] === 'source') : sets;
+      const raw = Object.create(null);
+      const use = themes.length === 1 ? sets.filter((n) => themes[0].on.includes(n) || themes[0].source.includes(n)) : sets;
       for (const n of use) collect(holder[n], [], undefined, raw);
       return raw;
     }
-    const everywhere = (n) => themes.every((t) => t.on.includes(n));
-    const themed = new Set(themes.flatMap((t) => t.on.filter((n) => !everywhere(n))));
-    const raw = {};
-    for (const n of sets) if (!themed.has(n)) collect(holder[n], [], undefined, raw);
+    const active = (theme, name) => theme.on.includes(name) || theme.source.includes(name);
+    const everywhere = (n) => themes.every((t) => active(t, n));
+    const themed = new Set(sets.filter(n => themes.some(t => active(t, n)) && !everywhere(n)));
+    const raw = Object.create(null);
     const def = themes.find((t) => /^light/i.test(t.name)) || themes[0];
-    for (const n of sets) if (def.on.includes(n) && themed.has(n)) collect(holder[n], [], undefined, raw);
+    for (const n of sets) if (active(def, n)) collect(holder[n], [], undefined, raw);
     for (const t of themes) {
       if (t === def) continue;
       for (const n of sets) {
-        if (!t.on.includes(n) || !themed.has(n)) continue;
-        const theirs = collect(holder[n], [], undefined, {});
+        if (!active(t, n) || !themed.has(n)) continue;
+        const theirs = collect(holder[n], [], undefined, Object.create(null));
         for (const name of Object.keys(theirs)) {
           if (raw[name]) raw[name].modes[t.name] = theirs[name].value;
           else raw[name] = Object.assign(theirs[name], { modes: {} });
@@ -138,7 +138,7 @@
   }
 
   /** Flatten a token tree into { key: { token, mode, type, value, alias } }. */
-  function flatten(tree) {
+  function flatten(tree, warnings = []) {
     if (!tree || typeof tree !== 'object') return {};
     const raw = readSets(tree);
 
@@ -158,16 +158,16 @@
       const t = raw[name];
       const add = (mode, value) => {
         const r = resolve(value, new Set([name]), mode);
-        if (!r) return;
+        if (!r) { warnings.push({ token: name, mode: mode || null, reason: 'Unresolved or cyclic alias' }); return; }
         const kind = kindOf(t.type) || kindOf(r.type) || guessKind(r.value);
-        if (kind !== 'color' && kind !== 'number') return;
+        if (kind !== 'color' && kind !== 'number') { warnings.push({ token: name, mode: mode || null, reason: 'Unsupported token type' }); return; }
         const resolved = normalizeValue(kind, r.value);
-        if (resolved === null) return;
+        if (resolved === null) { warnings.push({ token: name, mode: mode || null, reason: 'Unsupported or invalid value' }); return; }
         const key = mode ? `${name}@${mode}` : name;
         const entry = { token: name, mode: mode || null, type: kind, value: resolved };
         const alias = aliasName(value);
         if (alias) entry.alias = alias;
-        out[key] = entry;
+        Object.defineProperty(out, key, { value: entry, enumerable: true, writable: true, configurable: true });
       };
       add(null, t.value);
       for (const mode of Object.keys(t.modes)) add(mode, t.modes[mode]);
@@ -184,8 +184,8 @@
     const keys = Array.from(new Set(Object.keys(before).concat(Object.keys(after)))).sort();
     const changes = [];
     for (const key of keys) {
-      const a = before[key];
-      const b = after[key];
+      const a = Object.prototype.hasOwnProperty.call(before, key) ? before[key] : undefined;
+      const b = Object.prototype.hasOwnProperty.call(after, key) ? after[key] : undefined;
       if (a && b && same(a, b)) continue;
       const base = b || a;
       const change = { name: key, token: base.token || key, mode: base.mode || null, type: base.type };

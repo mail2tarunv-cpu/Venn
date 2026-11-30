@@ -16,3 +16,5 @@ Composite typography, shadows, transparent colours and unsupported types are ski
 The original development README recorded checks against NangoHQ/nango (435 values, Light and Dark) and highlight/highlight (127 colours). These are historical checks, not current integration certifications.
 
 [Parser](../tokens.js) · [Parser tests](../tests/tokens.test.cjs)
+
+Unsupported recognized token values and unresolved/cyclic aliases now produce warnings. Object dimensions accept only px/rem. Rem conversion assumes a 16px base. Tokens Studio theme sets not selected by any theme are excluded; complex theme groups are not fully modeled.

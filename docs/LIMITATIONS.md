@@ -12,3 +12,5 @@
 The optional backend is a separate implementation path, not a deployed capability of the public prototype.
 
 - A receipt with no Figma file key is recorded without advancing the baseline. A matching receipt is a snapshot, not continuous verification.
+
+- Unsupported source tokens are reported as warnings (recognized token shapes only). The parser is not a complete DTCG validator; aliases, theme-set precedence, and mode combinations still need broader fixtures.

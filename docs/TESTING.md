@@ -18,3 +18,5 @@ npm test
 ```
 
 Plugin tests use simulated Figma APIs; browser tests are not a substitute for manual end-to-end verification inside Figma Desktop. See the [sample guide](GETTING_STARTED.md) for that workflow.
+
+Additional regression cases cover wrong-file/stale receipts, incomplete rollback, concurrent variable creation, incompatible rows, normalized names, unsupported values and read-only checks. The plugin ZIP is checked against its source in CI.

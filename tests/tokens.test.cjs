@@ -70,3 +70,11 @@ console.log('PASS tokens: colours, dimensions, inherited types, aliases and chai
 
 assert.equal(require('../tokens.js').normalizeNumber({value: 12, unit: 'em'}), null);
 assert.equal(require('../tokens.js').nameCollisions(require('../tokens.js').flatten({A: {$value: 1}, a: {$value: 2}})).length, 1);
+
+const warnings = [];
+flatten({ unsupported: {$type:'dimension',$value:{value:1,unit:'em'}}, cycle: {$value:'{cycle}'} }, warnings);
+assert.equal(warnings.length,2);
+const inactive = flatten({$metadata:{tokenSetOrder:['Base','Light','Dark','Unused']},$themes:[{name:'Light',selectedTokenSets:{Base:'source',Light:'enabled'}},{name:'Dark',selectedTokenSets:{Base:'source',Dark:'enabled'}}],Base:{base:{$value:1}},Light:{sample:{$value:2}},Dark:{sample:{$value:3}},Unused:{hidden:{$value:9}}});
+assert.equal(inactive.hidden,undefined);
+assert.equal(inactive.sample.value,2);
+assert.equal(inactive['sample@Dark'].value,3);

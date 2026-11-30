@@ -104,29 +104,29 @@ const send = (type, data = {}) => figma.ui.postMessage(Object.assign({ type }, d
      switches on become that theme's mode (Light, Dark, ...). Otherwise sets are merged in order. */
   function readSets(tree) {
     const order = tree.$metadata && Array.isArray(tree.$metadata.tokenSetOrder) ? tree.$metadata.tokenSetOrder : null;
-    if (!order) return collect(tree, [], undefined, {});
+    if (!order) return collect(tree, [], undefined, Object.create(null));
     const holder = order.every((n) => !tree[n]) && tree.values && typeof tree.values === 'object' ? tree.values : tree;
     const sets = order.filter((n) => holder[n] && typeof holder[n] === 'object');
     const themes = (Array.isArray(tree.$themes) ? tree.$themes : [])
-      .map((t) => ({ name: String(t.name || '').trim(), on: Object.keys(t.selectedTokenSets || {}).filter((k) => t.selectedTokenSets[k] === 'enabled') }))
-      .filter((t) => t.name && t.on.length);
+      .map((t) => ({ name: String(t.name || '').trim(), on: Object.keys(t.selectedTokenSets || {}).filter((k) => t.selectedTokenSets[k] === 'enabled'), source: Object.keys(t.selectedTokenSets || {}).filter(k => t.selectedTokenSets[k] === 'source') }))
+      .filter((t) => t.name && (t.on.length || t.source.length));
     if (themes.length < 2) {
-      const raw = {};
-      const use = themes.length === 1 ? sets.filter((n) => themes[0].on.includes(n) || (tree.$themes[0].selectedTokenSets || {})[n] === 'source') : sets;
+      const raw = Object.create(null);
+      const use = themes.length === 1 ? sets.filter((n) => themes[0].on.includes(n) || themes[0].source.includes(n)) : sets;
       for (const n of use) collect(holder[n], [], undefined, raw);
       return raw;
     }
-    const everywhere = (n) => themes.every((t) => t.on.includes(n));
-    const themed = new Set(themes.flatMap((t) => t.on.filter((n) => !everywhere(n))));
-    const raw = {};
-    for (const n of sets) if (!themed.has(n)) collect(holder[n], [], undefined, raw);
+    const active = (theme, name) => theme.on.includes(name) || theme.source.includes(name);
+    const everywhere = (n) => themes.every((t) => active(t, n));
+    const themed = new Set(sets.filter(n => themes.some(t => active(t, n)) && !everywhere(n)));
+    const raw = Object.create(null);
     const def = themes.find((t) => /^light/i.test(t.name)) || themes[0];
-    for (const n of sets) if (def.on.includes(n) && themed.has(n)) collect(holder[n], [], undefined, raw);
+    for (const n of sets) if (active(def, n)) collect(holder[n], [], undefined, raw);
     for (const t of themes) {
       if (t === def) continue;
       for (const n of sets) {
-        if (!t.on.includes(n) || !themed.has(n)) continue;
-        const theirs = collect(holder[n], [], undefined, {});
+        if (!active(t, n) || !themed.has(n)) continue;
+        const theirs = collect(holder[n], [], undefined, Object.create(null));
         for (const name of Object.keys(theirs)) {
           if (raw[name]) raw[name].modes[t.name] = theirs[name].value;
           else raw[name] = Object.assign(theirs[name], { modes: {} });
@@ -137,7 +137,7 @@ const send = (type, data = {}) => figma.ui.postMessage(Object.assign({ type }, d
   }
 
   /** Flatten a token tree into { key: { token, mode, type, value, alias } }. */
-  function flatten(tree) {
+  function flatten(tree, warnings = []) {
     if (!tree || typeof tree !== 'object') return {};
     const raw = readSets(tree);
 
@@ -157,16 +157,16 @@ const send = (type, data = {}) => figma.ui.postMessage(Object.assign({ type }, d
       const t = raw[name];
       const add = (mode, value) => {
         const r = resolve(value, new Set([name]), mode);
-        if (!r) return;
+        if (!r) { warnings.push({ token: name, mode: mode || null, reason: 'Unresolved or cyclic alias' }); return; }
         const kind = kindOf(t.type) || kindOf(r.type) || guessKind(r.value);
-        if (kind !== 'color' && kind !== 'number') return;
+        if (kind !== 'color' && kind !== 'number') { warnings.push({ token: name, mode: mode || null, reason: 'Unsupported token type' }); return; }
         const resolved = normalizeValue(kind, r.value);
-        if (resolved === null) return;
+        if (resolved === null) { warnings.push({ token: name, mode: mode || null, reason: 'Unsupported or invalid value' }); return; }
         const key = mode ? `${name}@${mode}` : name;
         const entry = { token: name, mode: mode || null, type: kind, value: resolved };
         const alias = aliasName(value);
         if (alias) entry.alias = alias;
-        out[key] = entry;
+        Object.defineProperty(out, key, { value: entry, enumerable: true, writable: true, configurable: true });
       };
       add(null, t.value);
       for (const mode of Object.keys(t.modes)) add(mode, t.modes[mode]);
@@ -183,8 +183,8 @@ const send = (type, data = {}) => figma.ui.postMessage(Object.assign({ type }, d
     const keys = Array.from(new Set(Object.keys(before).concat(Object.keys(after)))).sort();
     const changes = [];
     for (const key of keys) {
-      const a = before[key];
-      const b = after[key];
+      const a = Object.prototype.hasOwnProperty.call(before, key) ? before[key] : undefined;
+      const b = Object.prototype.hasOwnProperty.call(after, key) ? after[key] : undefined;
       if (a && b && same(a, b)) continue;
       const base = b || a;
       const change = { name: key, token: base.token || key, mode: base.mode || null, type: base.type };
@@ -241,12 +241,12 @@ async function attribute(repo, path, commits, entries, keys) {
   }
   return out;
 }
-async function tokensAt(repo, sha, path) {
+async function tokensAt(repo, sha, path, warnings = []) {
   const res = await fetch(`https://raw.githubusercontent.com/${repo}/${sha}/${path}`);
   if (!res.ok) throw Error('Could not read the token file.');
   let tree;
   try { tree = JSON.parse(await res.text()); } catch (e) { throw Error('The token file is not valid JSON.'); }
-  return flatten(tree);
+  return flatten(tree, warnings);
 }
 
 /* ---------- Figma values ---------- */
@@ -294,7 +294,8 @@ async function check(config, emit = true) {
   const { collection, names } = await collectionFor(config.collection);
   const commits = await recentCommits(config.repo, config.path, HISTORY);
   const head = commits[0];
-  const entries = await tokensAt(config.repo, head.sha, config.path);
+  const warnings = [];
+  const entries = await tokensAt(config.repo, head.sha, config.path, warnings);
   if (!Object.keys(entries).length) throw Error('No supported tokens found.');
   const collisions = nameCollisions(entries);
   if (collisions.length) throw Error('Token names collide: ' + collisions[0]);
@@ -335,8 +336,8 @@ async function check(config, emit = true) {
   const pushOf = await attribute(config.repo, config.path, commits, entries, todo);
   for (const r of rows) if (pushOf[r.key]) r.push = pushOf[r.key];
   const pushes = commits.filter((c) => rows.some((r) => r.push === c.sha)).map((c) => ({ sha: c.sha, message: c.message, author: c.author, date: c.date }));
-  state = { config, sha: head.sha, message: head.message, collectionId: collection.id, collection: collection.name, rows };
-  const result = { sha: head.sha, message: head.message, repo: config.repo, collection: collection.name, collections: names, modes: collection.modes.map((m) => m.name), rows, pushes };
+  state = { config, sha: head.sha, message: head.message, collectionId: collection.id, collection: collection.name, rows, warnings };
+  const result = { sha: head.sha, message: head.message, repo: config.repo, collection: collection.name, collections: names, modes: collection.modes.map((m) => m.name), rows, pushes, warnings };
   if (emit) send('checked', result);
   return result;
 }
@@ -426,6 +427,8 @@ async function apply(keys, confirmed) {
       changes,
       remainingDifferences: finalCheck.rows.filter(r => r.status !== 'match' && r.status !== 'extra').length,
       verification: 'plugin-readback-only',
+      checkedCount: finalCheck.rows.filter(r => r.status === 'match').length,
+      skippedCount: finalCheck.warnings.length,
     };
     send('applied', { receipt });
     send('checked', finalCheck);
@@ -439,6 +442,23 @@ async function apply(keys, confirmed) {
     for (const v of created) { try { v.remove(); if (await figma.variables.getVariableByIdAsync(v.id)) throw Error('Still present'); } catch (e) { failures.push(v.name); } }
     throw Error(err.message + (failures.length ? ' Rollback incomplete; manually inspect: ' + [...new Set(failures)].join(', ') : ' All changes from this run were undone.'));
   }
+}
+
+async function recordCheck() {
+  if (!state) throw Error('Check the file first.');
+  const result = await check(state.config, false);
+  const remaining = result.rows.filter(r => r.status !== 'match' && r.status !== 'extra').length;
+  const checkedCount = result.rows.filter(r => r.status === 'match').length;
+  const receipt = {
+    schema: RECEIPT_SCHEMA, sourceRepo: state.config.repo, sourcePath: state.config.path,
+    sourceSha: state.sha, sourceMessage: state.message, fileKey: figma.fileKey || null,
+    fileName: figma.root.name, collection: state.collection, collectionId: state.collectionId,
+    actor: (figma.currentUser && figma.currentUser.name) || 'Figma user', appliedAt: new Date().toISOString(),
+    changes: [], remainingDifferences: remaining, verification: 'plugin-readback-only',
+    checkedCount, skippedCount: result.warnings.length, checkOnly: true
+  };
+  send('applied', { receipt });
+  send('checked', result);
 }
 
 figma.ui.onmessage = async (msg) => {
@@ -465,6 +485,8 @@ figma.ui.onmessage = async (msg) => {
       const url = String(msg.url || '');
       if (!url.startsWith(VENN_SITE + '#receipt=')) throw Error('Venn could not open that link.');
       figma.openExternal(url);
+    } else if (msg.type === 'record-check') {
+      await recordCheck();
     } else if (msg.type === 'apply') {
       await apply(Array.isArray(msg.names) ? msg.names : [], msg.confirmed === true);
     }

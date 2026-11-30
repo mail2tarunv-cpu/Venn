@@ -292,8 +292,8 @@ function syncButtons() {
     const box = g.querySelector('.gpick'); box.checked = on === picks.length; box.indeterminate = on > 0 && on < picks.length;
   });
   drawPreview();
-  $('apply').disabled = !n;
-  $('apply').textContent = n ? `Apply ${n} ${n === 1 ? 'change' : 'changes'}` : 'Apply';
+  $('apply').disabled = !n && (todo > 0 || !lastData || !$('settings').classList.contains('hidden'));
+  $('apply').textContent = n ? `Apply ${n} ${n === 1 ? 'change' : 'changes'}` : todo ? 'Apply' : 'Record check';
   $('hint').textContent = todo ? (n ? `${n} of ${todo} selected` : 'Tick what to update in Figma') : '';
   const all = $('selectAll');
   if (all) all.textContent = n === todo ? 'Clear' : 'Select all';
@@ -321,6 +321,7 @@ function render(data) {
   } else {
     html += `<div class="empty"><svg viewBox="0 0 28 18"><circle cx="12" cy="9" r="7"/><circle cx="16" cy="9" r="7"/></svg><strong>${blocked.length ? 'Review incomplete' : 'Supported values match code'}</strong>${matching.length} values checked${blocked.length ? ' · ' + blocked.length + ' blocked' : ''}</div>`;
   }
+  if (data.warnings?.length) html += `<div class="section">Skipped source tokens <span class="n">${data.warnings.length}</span></div>` + data.warnings.slice(0, 50).map(w => `<p class="hint">${esc(w.token)}${w.mode ? ' · ' + esc(w.mode) : ''} — ${esc(w.reason)}</p>`).join('') + (data.warnings.length > 50 ? '<p class="hint">Additional skipped values not shown.</p>' : '');
   if (quiet.length) html += `<div class="section">Left as is <span class="n">${quiet.length}</span></div>` + quiet.map(rowHtml).join('');
   if (matching.length) {
     html += `<div class="section toggle ${showMatching ? 'open' : ''}" id="toggleMatching"><svg class="i chev" viewBox="0 0 16 16"><path d="m6 4 4 4-4 4"/></svg>Matching <span class="n">${matching.length}</span></div>`;
@@ -361,7 +362,13 @@ $('refresh').onclick = () => { receipt = null; check({ repo: $('repo').value, pa
 $('save').onclick = () => $('refresh').onclick();
 $('apply').onclick = () => {
   const names = selected();
-  if (!names.length) return;
+  if (!names.length) {
+    if (!lastData || document.querySelectorAll('.pick').length || !$('settings').classList.contains('hidden')) return;
+    $('apply').disabled = true;
+    message('Checking current values without writing…');
+    post({ type: 'record-check' });
+    return;
+  }
   $('apply').disabled = true;
   message(`Updating ${names.length} ${names.length === 1 ? 'value' : 'values'} and reading them back…`);
   post({ type: 'apply', names, confirmed: true });
@@ -398,7 +405,7 @@ window.onmessage = (e) => {
   if (m.type === 'applied') {
     receipt = m.receipt;
     const n = receipt.changes.length;
-    message(`${n} ${n === 1 ? 'value' : 'values'} updated and confirmed by Figma. ${receipt.remainingDifferences ? receipt.remainingDifferences + ' unresolved values remain. ' : ''}Record it in Venn.`, receipt.remainingDifferences ? 'error' : 'ok');
+    message(`${receipt.checkOnly ? receipt.checkedCount + ' supported values checked without writing. ' : n + ' ' + (n === 1 ? 'value' : 'values') + ' updated and confirmed by Figma. '}${receipt.remainingDifferences ? receipt.remainingDifferences + ' unresolved values remain. ' : ''}${receipt.skippedCount ? receipt.skippedCount + ' source values skipped. ' : ''}Record it in Venn.`, receipt.remainingDifferences ? 'error' : 'ok');
     $('footer').classList.add('hidden');
     $('doneFooter').classList.remove('hidden');
   }

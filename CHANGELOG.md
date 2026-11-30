@@ -1,5 +1,12 @@
 # Changelog
 
+## November 30, 2026 — read-only verification and parser transparency
+
+- Add read-only receipts, explicitly report skipped source values, and reject stale receipt timestamps after partial updates.
+- Exclude inactive theme sets and add regression fixtures.
+- Document competitive context and a proposed evaluation protocol; no participant findings are claimed.
+
+
 ## November 30, 2026 — verification hardening
 
 - Distinguish unavailable/assumed baselines from plugin-confirmed state.

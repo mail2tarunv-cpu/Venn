@@ -50,6 +50,7 @@ function toast(message) {
 }
 /* ---------- GitHub (public repositories, no sign-in) ---------- */
 const fileCache = new Map();
+const parseWarnings = new WeakMap();
 class GitHubError extends Error {}
 
 async function ghFetch(url, headers = {}) {
@@ -93,7 +94,9 @@ async function fetchTokens(repo, sha, path) {
   if (!res.ok) throw new GitHubError('Could not read the token file at that commit.');
   let tree;
   try { tree = JSON.parse(await res.text()); } catch { throw new GitHubError('The token file is not valid JSON.'); }
-  const flat = Tokens.flatten(tree);
+  const warnings = [];
+  const flat = Tokens.flatten(tree, warnings);
+  parseWarnings.set(flat, warnings);
   const collisions = Tokens.nameCollisions(flat);
   if (collisions.length) throw new GitHubError('Token names collide after Figma normalization: ' + collisions[0]);
   if (!Object.keys(flat).length) throw new GitHubError('No supported tokens found in this version.');
@@ -485,6 +488,7 @@ function renderDashboard(changes, commits) {
     body.innerHTML = '<div class="notice" role="alert">The baseline token file could not be read. Choose a readable baseline in Connections. Figma has not been verified.</div>';
     renderTokensPage([]); return;
   }
+  const skipped = parseWarnings.get(live.head) || [];
   const verified = workspace.confirmedAt && workspace.verifiedFileKey && workspace.verifiedCollectionId && workspace.syncedSha === head.sha && !workspace.unresolvedCount;
   sub.textContent = '';
   const latest = `<a class="mono sha" href="${esc(head.url)}" target="_blank" rel="noopener noreferrer">${esc(short(head.sha))}</a> “${esc(head.message)}” by ${esc(head.author)}, <span title="${esc(fullDate(head.date))}">${head.date ? esc(ago(head.date)) : ''}</span>`;
@@ -504,11 +508,11 @@ function renderDashboard(changes, commits) {
           <h2>${verified ? 'Figma matches your code at last check' : workspace.unresolvedCount ? 'Review incomplete' : 'No code differences · Figma not verified'}</h2>
           <p>${verified ? 'Plugin reported matching supported values at its last check. Later Figma edits are not monitored.' : 'The code comparison alone does not establish the state of Figma. Run the plugin to check the file.'}</p>
           <p class="sync-note">${syncNote()}</p>
-        </div><div class="banner-actions"><button class="button primary" id="applyButton" type="button">${icon('figma')}Check in Figma</button></div><div hidden>
-        </div>
+        </div><div class="banner-actions"><button class="button primary" id="applyButton" type="button">${icon('figma')}Check in Figma</button></div>
       </div>`;
 
-  body.innerHTML = `${sampleGuide()}${banner}${changeTable(changes)}${pushesCard(commits)}`;
+  const warnings = skipped.length ? `<div class="notice" role="status"><strong>${skipped.length} source values skipped</strong> · ${skipped.slice(0, 5).map(w => esc(w.token) + ' (' + esc(w.reason) + ')').join('; ')}${skipped.length > 5 ? ' …' : ''}. Review supported values in the plugin.</div>` : '';
+  body.innerHTML = `${sampleGuide()}${banner}${warnings}${changeTable(changes)}${pushesCard(commits)}`;
   const hide = $('hideGuide');
   if (hide) hide.addEventListener('click', () => { workspace.guideHidden = true; save(KEYS.workspace, workspace); render(); });
   if ($('applyButton')) $('applyButton').addEventListener('click', () => openModal());
@@ -537,7 +541,7 @@ function renderHistory() {
   }
   root.innerHTML = `<div class="card"><div class="table-scroll"><table class="table">
     <thead><tr><th>Applied</th><th>Token</th><th>Before</th><th>Read back</th><th>Commit</th><th>By</th></tr></thead>
-    <tbody>${receipts.flatMap((r) => r.changes.map((c, i) => `<tr class="history-item">
+    <tbody>${receipts.flatMap((r) => !r.changes.length ? [`<tr class="history-item"><td class="muted">${esc(new Date(r.appliedAt).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}))}</td><td>Read-only check</td><td>—</td><td>${esc(r.checkedCount)} matching · ${esc(r.remainingDifferences)} unresolved</td><td class="mono">${esc(short(r.sourceSha))}</td><td>${esc(r.actor || 'Figma plugin')}</td></tr>`] : r.changes.map((c, i) => `<tr class="history-item">
       <td class="muted">${i === 0 ? esc(new Date(r.appliedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })) : ''}</td>
       <td><div class="token-cell">${vennFor({ ...c, before: /^\{/.test(c.before) ? null : c.before, after: c.value ?? c.readBack })}<span><span class="mono">${esc(c.name)}</span>${modeTag(c.mode)}${c.kind === 'created' ? '<small>Created</small>' : ''}</span></div></td>
       <td class="num from">${formatCell(c.type, c.before)}</td>
@@ -545,7 +549,7 @@ function renderHistory() {
       <td><span class="mono">${esc(short(r.sourceSha))}</span></td>
       <td>${esc(r.actor || 'Figma plugin')}</td>
     </tr>`)).join('')}</tbody>
-  </table></div><div class="card-foot"><p>Values are read back by the plugin after writing, not independently verified</p></div></div>`;
+  </table></div><div class="card-foot"><p>The plugin reads current values or reads them back after writing; receipts are not independently verified</p></div></div>`;
 }
 
 function renderConnections() {
@@ -590,7 +594,7 @@ function validateReceipt(data) {
   if (!data || data.schema !== RECEIPT_SCHEMA) throw new Error('This is not a Venn receipt.');
   if (data.sourceRepo !== workspace.repo || data.sourcePath !== workspace.path) throw new Error('This receipt is for a different repository.');
   if (!/^[0-9a-f]{40}$/.test(String(data.sourceSha))) throw new Error('The receipt has no valid commit.');
-  if (!Array.isArray(data.changes) || data.changes.length > 5000) throw new Error('Invalid receipt changes.');
+  if (!Array.isArray(data.changes) || data.changes.length > 5000 || (!data.changes.length && (data.checkOnly !== true || !Number.isSafeInteger(data.checkedCount) || data.checkedCount < 0 || (data.checkedCount === 0 && data.remainingDifferences === 0)))) throw new Error('Invalid receipt changes or check count.');
   if (!Number.isSafeInteger(data.remainingDifferences) || data.remainingDifferences < 0) throw new Error('Receipt must report unresolved differences.');
   if (data.verification !== 'plugin-readback-only' || typeof data.collectionId !== 'string' || !data.collectionId || typeof data.collection !== 'string' || !data.collection) throw new Error('Receipt is missing its verification or collection identity.');
   if (data.fileKey !== null && (typeof data.fileKey !== 'string' || !/^[A-Za-z0-9]+$/.test(data.fileKey))) throw new Error('Invalid Figma file identity.');
@@ -603,7 +607,7 @@ function validateReceipt(data) {
     if (!c || typeof c.name !== 'string' || !['color','number'].includes(c.type) || c.after === undefined || c.readBack !== c.after) throw new Error('A change in the receipt was not confirmed by Figma.');
   }
   if (typeof data.appliedAt !== 'string' || !Number.isFinite(Date.parse(data.appliedAt)) || Date.parse(data.appliedAt) > Date.now() + 300000) throw new Error('The receipt has no valid date.');
-  if (workspace.confirmedAt && Date.parse(data.appliedAt) < Date.parse(workspace.confirmedAt)) throw new Error('Receipt predates the last recorded verification.');
+  if ((workspace.lastReceiptAt || workspace.confirmedAt) && Date.parse(data.appliedAt) < Date.parse(workspace.lastReceiptAt || workspace.confirmedAt)) throw new Error('Receipt predates the last recorded verification.');
   return data;
 }
 async function recordReceipt(data) {
@@ -613,6 +617,7 @@ async function recordReceipt(data) {
   }
   receipts = [receipt, ...receipts.filter((r) => !(r.appliedAt === receipt.appliedAt && r.sourceSha === receipt.sourceSha))].slice(0, 50);
   save(KEYS.receipts, receipts);
+  workspace.lastReceiptAt = receipt.appliedAt;
   workspace.unresolvedCount = receipt.remainingDifferences;
   workspace.confirmedAt = null;
   if (receipt.fileKey) { workspace.verifiedFileKey = receipt.fileKey; workspace.verifiedCollectionId = receipt.collectionId; }

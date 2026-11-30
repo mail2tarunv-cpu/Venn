@@ -30,3 +30,5 @@ Rollback is not an atomic database transaction: recovery operations may themselv
 [api/index.js](../api/index.js) contains GitHub sign-in, signed webhook handling and workspace endpoints; [supabase/schema.sql](../supabase/schema.sql) defines storage. It requires configuration described in [.env.example](../.env.example). The public workflow is static and works without this backend.
 
 See [tests](TESTING.md) and [known boundaries](LIMITATIONS.md).
+
+A read-only check can also create a receipt without writes. The parser reports unsupported values and unresolved references as warnings; skipped values are explicitly outside the supported-value verification claim.

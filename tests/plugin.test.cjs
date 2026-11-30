@@ -165,6 +165,15 @@ const statusOf = (rows) => Object.fromEntries(rows.filter((r) => !r.implicit).ma
   await blocked.send({type:'apply', names:bc.rows.filter(r => ['differs','missing'].includes(r.status) && !r.follows).map(r=>r.key), confirmed:true});
   assert.ok(blocked.messages.find(m=>m.type==='applied').receipt.remainingDifferences > 0);
 
+  const readOnly = setup();
+  await readOnly.send({type:'init'});
+  await readOnly.send({type:'record-check'});
+  const readReceipt = readOnly.messages.find(m=>m.type==='applied').receipt;
+  assert.equal(readReceipt.checkOnly, true);
+  assert.equal(readReceipt.changes.length, 0);
+  assert.ok(readReceipt.remainingDifferences > 0);
+  assert.equal(readOnly.writes.length, 0);
+
   // Figma names are matched loosely: case, spaces and "." vs "/" do not matter.
   const g = setup();
   g.get('radius/button').name = 'Radius.Button';

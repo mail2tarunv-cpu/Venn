@@ -4,7 +4,7 @@
 
 # Venn
 
-**Keep design and code in sync.** Venn is a GitHub-first design token review tool that makes changes in code visible to designers and lets them selectively apply and verify updates in Figma.
+**Review design changes before they reach Figma.** Venn is a GitHub-first design token review tool: see what changed in code, choose what to apply, and verify supported values in Figma.
 
 [Try the live demo](https://venn-peach-eight.vercel.app) · [Watch the 54-second walkthrough](demo/venn-walkthrough.mp4) · [Sample Figma file](https://www.figma.com/community/file/1705291296527885452) · [Technical documentation](docs/ARCHITECTURE.md)
 
@@ -29,7 +29,7 @@ Venn makes that difference visible, explains which commit introduced it, and let
 | Read the token file and its commit history. Compare the latest values with a baseline. | Show colour and numeric changes visually. In Figma, check the actual variable collection and select updates. | Write the selected values or aliases, read them back and record a receipt in the dashboard. |
 
 <p align="center">
-  <img src="demo/screens/37-plugin-2-check-result.png" alt="Earlier plugin review showing token specimens and selectable changes" width="310">
+  <img src="demo/screens/39-plugin-4-all-selected.png" alt="Earlier plugin review with before-and-after component previews and selected changes" width="310">
   <img src="demo/screens/42-plugin-7-applied.png" alt="Earlier plugin verification screen with Record in Venn action" width="310">
 </p>
 
@@ -51,7 +51,7 @@ Venn makes that difference visible, explains which commit introduced it, and let
 | Baseline vs. actual state | The dashboard estimates drift from commits; the plugin inspects actual variables before applying. |
 | Read-back and recovery | Verify selected writes; attempt to undo changes if the operation fails. |
 
-[Read the design rationale](docs/PRODUCT.md) · [Development walkthrough and findings](demo/screens/AUDIT.md)
+[Read the design rationale](docs/PRODUCT.md) · [Competitive context and evaluation plan](docs/EVALUATION.md) · [Development walkthrough](demo/screens/AUDIT.md)
 
 ## Under the hood
 

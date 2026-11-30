@@ -10,3 +10,5 @@
 - The development plugin has not been presented here as a published Community plugin.
 
 The optional backend is a separate implementation path, not a deployed capability of the public prototype.
+
+- A receipt with no Figma file key is recorded without advancing the baseline. A matching receipt is a snapshot, not continuous verification.

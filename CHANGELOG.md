@@ -1,5 +1,13 @@
 # Changelog
 
+## November 30, 2026 — verification hardening
+
+- Distinguish unavailable/assumed baselines from plugin-confirmed state.
+- Recheck target identity, unresolved rows and rollback outcomes; reject stale or mismatched receipts.
+- Detect normalized token-name collisions, resolve mode-specific aliases and validate dimension units.
+- Reduce polling frequency and honor rate-limit backoff.
+
+
 ## November 30, 2026 — repository documentation
 
 - Restructured the product overview, demo entry points and technical documentation.

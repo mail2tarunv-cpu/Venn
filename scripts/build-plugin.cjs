@@ -18,7 +18,12 @@ const next = code.slice(0, start) + header + body + code.slice(end);
 
 if (process.argv.includes('--check')) {
   if (next !== code) { console.error('figma-plugin/code.js is out of date. Run: npm run build:plugin'); process.exit(1); }
-  console.log('PASS plugin build: token parser in sync with tokens.js');
+  for (const file of ['code.js', 'ui.html', 'manifest.json']) {
+    const name = 'figma-plugin/' + file;
+    const packed = execFileSync('unzip', ['-p', path.join(root, 'figma-plugin.zip'), name]);
+    if (!packed.equals(fs.readFileSync(path.join(root, name)))) throw new Error('Plugin ZIP is stale: ' + name);
+  }
+  console.log('PASS plugin build: token parser and ZIP in sync');
 } else {
   fs.writeFileSync(codePath, next);
   try { fs.unlinkSync(path.join(root, 'figma-plugin.zip')); } catch (e) { /* first build */ }

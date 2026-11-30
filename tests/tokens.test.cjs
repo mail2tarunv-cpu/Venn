@@ -67,3 +67,6 @@ assert.equal(vendor['bg@dark'].value, '#000000', 'modes under a vendor key');
 assert.equal(matchKey('Color / Brand.Primary'), 'color/brand/primary');
 console.log('PASS tokens: Tokens Studio themes as modes, sets under values, Style Dictionary, rem, W3C 2025 colours, rgb(), 8-digit hex, guessed types, Tokens Studio sets, vendor modes, name matching');
 console.log('PASS tokens: colours, dimensions, inherited types, aliases and chains, cycles, modes, alias-aware diff');
+
+assert.equal(require('../tokens.js').normalizeNumber({value: 12, unit: 'em'}), null);
+assert.equal(require('../tokens.js').nameCollisions(require('../tokens.js').flatten({A: {$value: 1}, a: {$value: 2}})).length, 1);

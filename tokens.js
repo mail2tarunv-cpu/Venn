@@ -47,6 +47,7 @@
     if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
     if (raw && typeof raw === 'object' && typeof raw.value === 'number') {
       // W3C 2025.10 dimension object { value, unit }
+      if (!Number.isFinite(raw.value) || !['px', 'rem'].includes(raw.unit)) return null;
       return raw.unit === 'rem' ? raw.value * 16 : raw.value;
     }
     const m = String(raw).trim().match(/^(-?\d+(?:\.\d+)?)(px|rem)?$/);
@@ -141,12 +142,14 @@
     if (!tree || typeof tree !== 'object') return {};
     const raw = readSets(tree);
 
-    function resolve(value, seen) {
+    function resolve(value, seen, mode) {
       const target = aliasName(value);
       if (!target) return { value };
       if (seen.has(target) || !raw[target]) return null;
       seen.add(target);
-      const inner = resolve(raw[target].value, seen);
+      const t = raw[target];
+      const modeKey = mode && Object.keys(t.modes).find(k => k.toLowerCase() === mode.toLowerCase());
+      const inner = resolve(modeKey ? t.modes[modeKey] : t.value, seen, mode);
       return inner && { value: inner.value, type: inner.type || raw[target].type };
     }
 
@@ -154,7 +157,7 @@
     for (const name of Object.keys(raw)) {
       const t = raw[name];
       const add = (mode, value) => {
-        const r = resolve(value, new Set([name]));
+        const r = resolve(value, new Set([name]), mode);
         if (!r) return;
         const kind = kindOf(t.type) || kindOf(r.type) || guessKind(r.value);
         if (kind !== 'color' && kind !== 'number') return;
@@ -197,7 +200,17 @@
   /** How Figma variable names are matched to token names: case, spaces and "." vs "/" do not matter. */
   const matchKey = (name) => String(name).trim().toLowerCase().replace(/\s*[./]\s*/g, '/').replace(/\s+/g, '-');
 
-  const api = { flatten, diff, normalizeColor, normalizeNumber, aliasName, matchKey };
+  function nameCollisions(flat) {
+    const seen = new Map(), collisions = new Set();
+    for (const entry of Object.values(flat)) {
+      const key = matchKey(entry.token);
+      if (seen.has(key) && seen.get(key) !== entry.token) collisions.add(seen.get(key) + ' / ' + entry.token);
+      else seen.set(key, entry.token);
+    }
+    return [...collisions];
+  }
+
+  const api = { flatten, diff, normalizeColor, normalizeNumber, aliasName, matchKey, nameCollisions };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VennTokens = api;
 })(typeof window !== 'undefined' ? window : globalThis);

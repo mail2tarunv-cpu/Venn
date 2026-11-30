@@ -68,7 +68,7 @@ Venn makes that difference visible, explains which commit introduced it, and let
 
 ## Project status
 
-Working prototype. Public repositories, opaque colours and supported numeric tokens only. One Figma variable collection per run. The web dashboard does not directly read Figma; plugin receipts are local records, not independent audits. The optional backend is not configured for the public demo. See [limitations](docs/LIMITATIONS.md).
+Working prototype. Verification is a snapshot, not live monitoring of Figma. Public repositories, opaque colours and supported numeric tokens only. One Figma variable collection per run. The web dashboard does not directly read Figma; plugin receipts are local records, not independent audits. The optional backend is not configured for the public demo. See [limitations](docs/LIMITATIONS.md).
 
 ## Development
 

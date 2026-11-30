@@ -151,8 +151,19 @@ const statusOf = (rows) => Object.fromEntries(rows.filter((r) => !r.implicit).ma
   await e.send({ type: 'init' });
   e.get('radius/button').setValueForMode = function (mode) { this.valuesByMode[mode] = 99; };
   const failed = await e.send({ type: 'apply', names: ['radius/card', 'radius/button'], confirmed: true });
-  assert.match(failed.message, /undone/);
+  assert.match(failed.message, /Rollback incomplete/);
   assert.equal(e.get('radius/card'), undefined, 'created variable removed');
+
+  const stale = setup();
+  await stale.send({ type: 'init' });
+  stale.figma.variables.createVariable('radius/card', null, 'FLOAT');
+  assert.match((await stale.send({type:'apply', names:['radius/card'], confirmed:true})).message, /created in Figma/);
+  assert.equal(stale.writes.length, 0);
+  const blocked = setup();
+  blocked.get('color/neutral/900').resolvedType = 'FLOAT';
+  const bc = await blocked.send({type:'init'});
+  await blocked.send({type:'apply', names:bc.rows.filter(r => ['differs','missing'].includes(r.status) && !r.follows).map(r=>r.key), confirmed:true});
+  assert.ok(blocked.messages.find(m=>m.type==='applied').receipt.remainingDifferences > 0);
 
   // Figma names are matched loosely: case, spaces and "." vs "/" do not matter.
   const g = setup();

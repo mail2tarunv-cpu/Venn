@@ -46,6 +46,7 @@ const send = (type, data = {}) => figma.ui.postMessage(Object.assign({ type }, d
     if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
     if (raw && typeof raw === 'object' && typeof raw.value === 'number') {
       // W3C 2025.10 dimension object { value, unit }
+      if (!Number.isFinite(raw.value) || !['px', 'rem'].includes(raw.unit)) return null;
       return raw.unit === 'rem' ? raw.value * 16 : raw.value;
     }
     const m = String(raw).trim().match(/^(-?\d+(?:\.\d+)?)(px|rem)?$/);
@@ -140,12 +141,14 @@ const send = (type, data = {}) => figma.ui.postMessage(Object.assign({ type }, d
     if (!tree || typeof tree !== 'object') return {};
     const raw = readSets(tree);
 
-    function resolve(value, seen) {
+    function resolve(value, seen, mode) {
       const target = aliasName(value);
       if (!target) return { value };
       if (seen.has(target) || !raw[target]) return null;
       seen.add(target);
-      const inner = resolve(raw[target].value, seen);
+      const t = raw[target];
+      const modeKey = mode && Object.keys(t.modes).find(k => k.toLowerCase() === mode.toLowerCase());
+      const inner = resolve(modeKey ? t.modes[modeKey] : t.value, seen, mode);
       return inner && { value: inner.value, type: inner.type || raw[target].type };
     }
 
@@ -153,7 +156,7 @@ const send = (type, data = {}) => figma.ui.postMessage(Object.assign({ type }, d
     for (const name of Object.keys(raw)) {
       const t = raw[name];
       const add = (mode, value) => {
-        const r = resolve(value, new Set([name]));
+        const r = resolve(value, new Set([name]), mode);
         if (!r) return;
         const kind = kindOf(t.type) || kindOf(r.type) || guessKind(r.value);
         if (kind !== 'color' && kind !== 'number') return;
@@ -195,6 +198,16 @@ const send = (type, data = {}) => figma.ui.postMessage(Object.assign({ type }, d
 
   /** How Figma variable names are matched to token names: case, spaces and "." vs "/" do not matter. */
   const matchKey = (name) => String(name).trim().toLowerCase().replace(/\s*[./]\s*/g, '/').replace(/\s+/g, '-');
+
+  function nameCollisions(flat) {
+    const seen = new Map(), collisions = new Set();
+    for (const entry of Object.values(flat)) {
+      const key = matchKey(entry.token);
+      if (seen.has(key) && seen.get(key) !== entry.token) collisions.add(seen.get(key) + ' / ' + entry.token);
+      else seen.set(key, entry.token);
+    }
+    return [...collisions];
+  }
 
 /* END TOKENS */
 
@@ -277,13 +290,17 @@ function modeIdFor(collection, mode) {
 }
 
 /* ---------- check: read only ---------- */
-async function check(config) {
+async function check(config, emit = true) {
   const { collection, names } = await collectionFor(config.collection);
   const commits = await recentCommits(config.repo, config.path, HISTORY);
   const head = commits[0];
   const entries = await tokensAt(config.repo, head.sha, config.path);
+  if (!Object.keys(entries).length) throw Error('No supported tokens found.');
+  const collisions = nameCollisions(entries);
+  if (collisions.length) throw Error('Token names collide: ' + collisions[0]);
   const variables = (await figma.variables.getLocalVariablesAsync()).filter((v) => v.variableCollectionId === collection.id);
   const byName = new Map(variables.map((v) => [matchKey(v.name), v]));
+  if (byName.size !== variables.length) throw Error('Figma variable names collide after normalization. Rename them before checking.');
   // A token without a value for a mode holds its default value in that mode too.
   for (const key of Object.keys(entries)) {
     const e = entries[key];
@@ -319,7 +336,9 @@ async function check(config) {
   for (const r of rows) if (pushOf[r.key]) r.push = pushOf[r.key];
   const pushes = commits.filter((c) => rows.some((r) => r.push === c.sha)).map((c) => ({ sha: c.sha, message: c.message, author: c.author, date: c.date }));
   state = { config, sha: head.sha, message: head.message, collectionId: collection.id, collection: collection.name, rows };
-  send('checked', { sha: head.sha, message: head.message, repo: config.repo, collection: collection.name, collections: names, modes: collection.modes.map((m) => m.name), rows, pushes });
+  const result = { sha: head.sha, message: head.message, repo: config.repo, collection: collection.name, collections: names, modes: collection.modes.map((m) => m.name), rows, pushes };
+  if (emit) send('checked', result);
+  return result;
 }
 
 /* ---------- apply: only reviewed rows, verified, all-or-nothing ---------- */
@@ -338,6 +357,12 @@ async function apply(keys, confirmed) {
   if (!collection) throw Error('The collection no longer exists. Nothing was changed.');
   const local = (await figma.variables.getLocalVariablesAsync()).filter((v) => v.variableCollectionId === collection.id);
   const byName = new Map(local.map((v) => [matchKey(v.name), v]));
+  if (byName.size !== local.length) throw Error('Figma variable names collide. Check again.');
+  for (const row of chosen) {
+    if (row.status === 'missing' && byName.has(matchKey(row.name))) throw Error(row.name + ' was created in Figma since you checked. Check again.');
+    if (!modeIdFor(collection, row.mode) || (row.modeId && modeIdFor(collection, row.mode) !== row.modeId)) throw Error('Collection modes changed. Check again.');
+    if (row.status === 'differs' && byName.get(matchKey(row.name))?.id !== row.id) throw Error(row.name + ' changed in Figma since you checked. Check again.');
+  }
 
   // Nothing may have changed in Figma since the check.
   for (const row of chosen.filter((r) => r.status === 'differs')) {
@@ -383,6 +408,9 @@ async function apply(keys, confirmed) {
       changes.push({ name: row.name, mode: row.mode, type: row.type, kind: row.status === 'missing' ? 'created' : 'updated',
         before: row.status === 'missing' ? null : shown(row.figmaAlias, row.figma), after: shown(row.codeAlias, row.code), readBack: shown(back.alias, back.value), value: back.value });
     }
+    const reviewed = state;
+    const finalCheck = await check(reviewed.config, false);
+    if (finalCheck.sha !== reviewed.sha) throw Error('A new commit arrived during verification.');
     const receipt = {
       schema: RECEIPT_SCHEMA,
       sourceRepo: state.config.repo,
@@ -392,18 +420,24 @@ async function apply(keys, confirmed) {
       fileKey: figma.fileKey || null,
       fileName: figma.root.name,
       collection: state.collection,
+      collectionId: state.collectionId,
       actor: (figma.currentUser && figma.currentUser.name) || 'Figma user',
       appliedAt: new Date().toISOString(),
       changes,
-      remainingDifferences: state.rows.filter((r) => (r.status === 'differs' || r.status === 'missing') && !chosen.includes(r)).length,
+      remainingDifferences: finalCheck.rows.filter(r => r.status !== 'match' && r.status !== 'extra').length,
       verification: 'plugin-readback-only',
     };
     send('applied', { receipt });
-    await check(state.config);
+    send('checked', finalCheck);
   } catch (err) {
-    for (const w of written.reverse()) { try { if (w.original !== undefined) w.variable.setValueForMode(w.modeId, w.original); } catch (e) { /* best effort */ } }
-    for (const v of created) { try { v.remove(); } catch (e) { /* best effort */ } }
-    throw Error(err.message + ' All changes from this run were undone.');
+    const failures = [];
+    for (const w of written.reverse()) {
+      if (created.includes(w.variable)) continue;
+      try { if (w.original === undefined) throw Error('Missing original value'); w.variable.setValueForMode(w.modeId, w.original); if (JSON.stringify(w.variable.valuesByMode[w.modeId]) !== JSON.stringify(w.original)) throw Error('Read-back mismatch'); }
+      catch (e) { failures.push(w.variable.name); }
+    }
+    for (const v of created) { try { v.remove(); if (await figma.variables.getVariableByIdAsync(v.id)) throw Error('Still present'); } catch (e) { failures.push(v.name); } }
+    throw Error(err.message + (failures.length ? ' Rollback incomplete; manually inspect: ' + [...new Set(failures)].join(', ') : ' All changes from this run were undone.'));
   }
 }
 

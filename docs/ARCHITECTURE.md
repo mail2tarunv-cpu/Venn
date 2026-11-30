@@ -12,7 +12,7 @@
 | [Figma plugin](../figma-plugin/code.js) | Read a local collection, check selected differences, apply approved values, verify writes, attempt rollback and generate receipts. |
 | [Plugin interface](../figma-plugin/ui.html) | Setup, visual review, selection and confirmation. |
 
-The site polls GitHub approximately every 45 seconds while visible. It compares the latest commit affecting the token file with the selected baseline commit. The plugin independently reads actual Figma variables; the website does not read Figma directly.
+The site polls GitHub approximately every two minutes while visible. It compares the latest commit affecting the token file with the selected baseline commit. The plugin independently reads actual Figma variables; the website does not read Figma directly.
 
 ## Write and verification sequence
 
@@ -23,7 +23,7 @@ The site polls GitHub approximately every 45 seconds while visible. It compares 
 5. Read each selected write back; alias verification checks the alias target.
 6. Emit a plugin receipt. On failure, attempt to restore prior values and remove created variables.
 
-Rollback is not an atomic database transaction: recovery operations may themselves fail. A receipt is not signed or independently audited. If differences remain, the web app does not advance the baseline.
+Rollback is not an atomic database transaction: recovery operations may themselves fail. A receipt is not signed or independently audited. If differences remain (including blocked rows), or the file identity is unavailable, the web app does not advance the baseline. Receipts must identify the latest checked commit and selected file/collection.
 
 ## Optional backend (not part of the public demo)
 

@@ -305,6 +305,7 @@ function render(data) {
   const todo = rows.filter(fixable).sort((a, b) => (a.status === 'missing') - (b.status === 'missing') || (a.name + (a.mode || '')).localeCompare(b.name + (b.mode || '')));
   const quiet = rows.filter((r) => !fixable(r) && r.status !== 'match');
   const matching = rows.filter((r) => r.status === 'match');
+  const blocked = quiet.filter(r => r.status !== 'extra');
   $('sha').textContent = data.sha.slice(0, 7);
   $('sub').textContent = data.message;
   $('collectionLabel').textContent = data.collection + (data.modes && data.modes.length > 1 ? ` · ${data.modes.length} modes` : '');
@@ -318,7 +319,7 @@ function render(data) {
     html += `<div class="section">To update <span class="n">${todo.length} from ${groups.length === 1 ? '1 push' : groups.length + ' pushes'}</span><button class="link" id="selectAll" type="button">Select all</button></div>`
       + groups.map(([p, items]) => groupHtml(p, items)).join('');
   } else {
-    html += `<div class="empty"><svg viewBox="0 0 28 18"><circle cx="12" cy="9" r="7"/><circle cx="16" cy="9" r="7"/></svg><strong>Figma matches code</strong>${matching.length} values checked</div>`;
+    html += `<div class="empty"><svg viewBox="0 0 28 18"><circle cx="12" cy="9" r="7"/><circle cx="16" cy="9" r="7"/></svg><strong>${blocked.length ? 'Review incomplete' : 'Supported values match code'}</strong>${matching.length} values checked${blocked.length ? ' · ' + blocked.length + ' blocked' : ''}</div>`;
   }
   if (quiet.length) html += `<div class="section">Left as is <span class="n">${quiet.length}</span></div>` + quiet.map(rowHtml).join('');
   if (matching.length) {
@@ -397,7 +398,7 @@ window.onmessage = (e) => {
   if (m.type === 'applied') {
     receipt = m.receipt;
     const n = receipt.changes.length;
-    message(`${n} ${n === 1 ? 'value' : 'values'} updated and confirmed by Figma. Record it in Venn to update your dashboard.`, 'ok');
+    message(`${n} ${n === 1 ? 'value' : 'values'} updated and confirmed by Figma. ${receipt.remainingDifferences ? receipt.remainingDifferences + ' unresolved values remain. ' : ''}Record it in Venn.`, receipt.remainingDifferences ? 'error' : 'ok');
     $('footer').classList.add('hidden');
     $('doneFooter').classList.remove('hidden');
   }

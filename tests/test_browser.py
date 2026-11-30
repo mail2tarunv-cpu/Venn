@@ -106,7 +106,7 @@ with sync_playwright() as p:
 
         # Overview: a banner says what happened, one token to review, starting from the commit before the latest.
         page.locator(".banner").wait_for()
-        assert "1 token changed since Figma was last updated" in page.locator(".banner h2").inner_text()
+        assert "1 token changed since the comparison baseline" in page.locator(".banner h2").inner_text()
         assert "Comparing with" in page.locator(".sync-note").inner_text() and page.locator(".sync-note a").inner_text() == "Change"
         assert page.locator(".change").count() == 1
         assert "radius/button" in page.locator(".change").inner_text()
@@ -151,7 +151,7 @@ with sync_playwright() as p:
         assert "Nothing applied yet" in page.locator("#historyList").inner_text()
         assert "Record in Venn" in page.locator("#historyList").inner_text()
         receipt = {"schema": "venn/receipt-v2", "sourceRepo": REPO, "sourcePath": PATH, "sourceSha": NEW_SHA,
-                   "appliedAt": "2026-11-18T23:00:00.000Z", "actor": "Test designer", "changes": [
+                   "appliedAt": "2026-11-18T23:00:00.000Z", "actor": "Test designer", "fileKey": "nfPIHqVPJv4OJ5yOavc1ha", "collection": "Test", "collectionId": "test-id", "verification": "plugin-readback-only", "remainingDifferences": 0, "changes": [
                        {"name": "radius/button", "type": "number", "before": 2, "after": 12, "readBack": 12},
                        {"name": "spacing/component", "type": "number", "before": 12, "after": 16, "readBack": 16}]}
         upload = lambda body: page.locator("#receiptFile").set_input_files(
@@ -161,6 +161,10 @@ with sync_playwright() as p:
         assert page.locator("#navCount").inner_text() == "2"
         upload({**receipt, "sourceRepo": "someone/else"})
         page.wait_for_function("document.querySelector('#toast').innerText.includes('different repository')")
+        upload({**receipt, "fileKey": "WrongFile"})
+        page.wait_for_function("document.querySelector('#toast').innerText.includes('different Figma file')")
+        upload({**receipt, "sourceSha": HEAD_SHA})
+        page.wait_for_function("document.querySelector('#toast').innerText.includes('latest checked commit')")
         # "Record in Venn": the plugin opens the site with the receipt in the link.
         encoded = base64.urlsafe_b64encode(json.dumps(receipt).encode()).decode().rstrip("=")
         # A fresh page load, exactly like the plugin opening a new browser tab.

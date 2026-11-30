@@ -8,7 +8,9 @@ const $ = (id) => document.getElementById(id);
 const Tokens = window.VennTokens;
 
 const KEYS = { workspace: 'venn.workspace.v2', receipts: 'venn.receipts.v2' };
-const POLL_MS = 45000;
+const POLL_MS = 120000;
+let retryAt = 0;
+let refreshInFlight = false;
 const RECEIPT_SCHEMA = 'venn/receipt-v2';
 /* The sample: a small design system on GitHub, and a Figma file that is a few pushes behind it on purpose. */
 const SAMPLE = {
@@ -51,13 +53,15 @@ const fileCache = new Map();
 class GitHubError extends Error {}
 
 async function ghFetch(url, headers = {}) {
+  if (Date.now() < retryAt) throw new GitHubError('GitHub request paused until ' + new Date(retryAt).toLocaleTimeString());
   let res;
   try { res = await fetch(url, { headers: { Accept: 'application/vnd.github+json', ...headers } }); }
   catch { throw new GitHubError('Could not reach GitHub. Check your connection.'); }
   if (res.status === 404) throw new GitHubError('Repository or file not found. Is the repository public?');
   if (res.status === 403 || res.status === 429) {
     const reset = Number(res.headers.get('x-ratelimit-reset'));
-    const when = reset ? new Date(reset * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'later';
+    retryAt = Math.max(Date.now() + 120000, reset * 1000, Date.now() + (Number(res.headers.get('retry-after')) || 0) * 1000);
+    const when = new Date(retryAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     throw new GitHubError(`GitHub is rate limiting this browser. Venn will retry around ${when}.`);
   }
   return res;
@@ -90,6 +94,9 @@ async function fetchTokens(repo, sha, path) {
   let tree;
   try { tree = JSON.parse(await res.text()); } catch { throw new GitHubError('The token file is not valid JSON.'); }
   const flat = Tokens.flatten(tree);
+  const collisions = Tokens.nameCollisions(flat);
+  if (collisions.length) throw new GitHubError('Token names collide after Figma normalization: ' + collisions[0]);
+  if (!Object.keys(flat).length) throw new GitHubError('No supported tokens found in this version.');
   fileCache.set(key, flat);
   return flat;
 }
@@ -99,19 +106,26 @@ const live = { commits: [], head: null, synced: null, timeline: [], error: null,
 let newPushHandled = null;
 
 async function refresh({ manual = false } = {}) {
-  if (!workspace) return;
+  if (!workspace || refreshInFlight) return;
+  refreshInFlight = true;
+  const target = workspace;
   try {
     const commits = await fetchCommits(workspace.repo, workspace.path, { useEtag: !manual });
+    if (workspace !== target) return;
     if (commits) {
       const previousHead = live.commits[0]?.sha;
       live.commits = commits;
       if (!commits.length) throw new GitHubError('No commits found for that token file.');
       const headSha = commits[0].sha;
-      live.head = await fetchTokens(workspace.repo, headSha, workspace.path);
-      live.synced = await fetchTokens(workspace.repo, workspace.syncedSha, workspace.path).catch(() => null);
+      const head = await fetchTokens(target.repo, headSha, target.path);
+      const synced = await fetchTokens(target.repo, target.syncedSha, target.path).catch(() => null);
+      if (workspace !== target) return;
+      live.head = head;
+      live.synced = synced;
       // Token values at each recent commit, oldest first, for the change map.
       const recent = commits.slice(0, 12).reverse();
-      const files = await Promise.all(recent.map((c) => fetchTokens(workspace.repo, c.sha, workspace.path).catch(() => null)));
+      const files = await Promise.all(recent.map((c) => fetchTokens(target.repo, c.sha, target.path).catch(() => null)));
+      if (workspace !== target) return;
       live.timeline = recent.map((commit, i) => {
         const prev = i > 0 ? files[i - 1] : null;
         const changed = prev && files[i] ? new Set(Tokens.diff(prev, files[i]).map((d) => d.name)) : new Set();
@@ -123,10 +137,12 @@ async function refresh({ manual = false } = {}) {
     live.error = null;
     live.checkedAt = Date.now();
   } catch (err) {
-    live.error = err instanceof GitHubError ? err.message : 'Something went wrong while checking GitHub.';
+    if (workspace === target) live.error = err instanceof GitHubError ? err.message : 'Something went wrong while checking GitHub.';
+  } finally {
+    refreshInFlight = false;
+    if (workspace === target) { live.loading = false; render(); }
+    else if (workspace) void refresh({ manual: true });
   }
-  live.loading = false;
-  render();
 }
 
 function pending() {
@@ -293,7 +309,7 @@ function changeTable(changes) {
 /* Pushes to the token file. Each row opens to show what that push changed. */
 function pushesCard(pendingCommits) {
   const pendingSet = new Set(pendingCommits.map((c) => c.sha));
-  const status = (c) => (pendingSet.has(c.sha) ? '<span class="pill warn">Not in Figma</span>' : c.sha === workspace.syncedSha ? `<span class="pill good">Last synced</span>` : '<span class="muted">Before sync</span>');
+  const status = (c) => (pendingSet.has(c.sha) ? '<span class="pill warn">After baseline</span>' : c.sha === workspace.syncedSha ? `<span class="pill ${workspace.confirmedAt ? 'good' : 'warn'}">${workspace.confirmedAt ? 'Last recorded' : 'Baseline'}</span>` : '<span class="muted">Before sync</span>');
   const rows = live.commits.slice(0, 10).map((c) => {
     const t = live.timeline.find((x) => x.commit.sha === c.sha);
     const idx = t ? live.timeline.indexOf(t) : -1;
@@ -446,8 +462,8 @@ function sampleGuide() {
 function syncNote() {
   const sha = `<span class="mono">${esc(short(workspace.syncedSha))}</span>`;
   return workspace.confirmedAt
-    ? `Synced with ${sha} ${esc(ago(workspace.confirmedAt))}`
-    : `Comparing with ${sha} · <a href="#" data-goto="connections" title="Pick the commit your Figma file matches">Change</a>`;
+    ? `Plugin reported ${sha} ${esc(ago(workspace.confirmedAt))}`
+    : `Comparing with ${sha} (assumed) · <a href="#" data-goto="connections" title="Pick the commit your Figma file matches">Change</a>`;
 }
 
 function renderDashboard(changes, commits) {
@@ -464,30 +480,38 @@ function renderDashboard(changes, commits) {
     return;
   }
   const head = live.commits[0];
+  if (!head || !live.synced) {
+    sub.textContent = 'Comparison unavailable';
+    body.innerHTML = '<div class="notice" role="alert">The baseline token file could not be read. Choose a readable baseline in Connections. Figma has not been verified.</div>';
+    renderTokensPage([]); return;
+  }
+  const verified = workspace.confirmedAt && workspace.verifiedFileKey && workspace.verifiedCollectionId && workspace.syncedSha === head.sha && !workspace.unresolvedCount;
   sub.textContent = '';
   const latest = `<a class="mono sha" href="${esc(head.url)}" target="_blank" rel="noopener noreferrer">${esc(short(head.sha))}</a> “${esc(head.message)}” by ${esc(head.author)}, <span title="${esc(fullDate(head.date))}">${head.date ? esc(ago(head.date)) : ''}</span>`;
   const banner = changes.length
     ? `<div class="card banner drift">
         ${vennMark({ drift: changes.length })}
         <div class="banner-copy">
-          <h2>${changes.length === 1 ? '1 token changed' : changes.length + ' tokens changed'} since Figma was last updated</h2>
+          <h2>${changes.length === 1 ? '1 token changed' : changes.length + ' tokens changed'} since the comparison baseline</h2>
           <p>${commits.length === 1 ? 'Latest push' : `${commits.length} pushes, latest`} ${latest}</p>
           <p class="sync-note">${syncNote()}</p>
         </div>
         <div class="banner-actions"><button class="button primary" id="applyButton" type="button">${icon('figma')}Apply in Figma</button></div>
       </div>`
-    : `<div class="card banner sync">
+    : `<div class="card banner ${verified ? 'sync' : 'drift'}">
         ${vennMark({ drift: 0 })}
         <div class="banner-copy">
-          <h2>Figma matches your code</h2>
-          <p>Every colour and number token matches <a class="mono sha" href="${esc(head.url)}" target="_blank" rel="noopener noreferrer">${esc(short(head.sha))}</a>.</p>
+          <h2>${verified ? 'Figma matches your code at last check' : workspace.unresolvedCount ? 'Review incomplete' : 'No code differences · Figma not verified'}</h2>
+          <p>${verified ? 'Plugin reported matching supported values at its last check. Later Figma edits are not monitored.' : 'The code comparison alone does not establish the state of Figma. Run the plugin to check the file.'}</p>
+          <p class="sync-note">${syncNote()}</p>
+        </div><div class="banner-actions"><button class="button primary" id="applyButton" type="button">${icon('figma')}Check in Figma</button></div><div hidden>
         </div>
       </div>`;
 
   body.innerHTML = `${sampleGuide()}${banner}${changeTable(changes)}${pushesCard(commits)}`;
   const hide = $('hideGuide');
   if (hide) hide.addEventListener('click', () => { workspace.guideHidden = true; save(KEYS.workspace, workspace); render(); });
-  if (changes.length) $('applyButton').addEventListener('click', () => openModal());
+  if ($('applyButton')) $('applyButton').addEventListener('click', () => openModal());
   const more = $('showMore');
   if (more) more.addEventListener('click', () => {
     const rows = body.querySelectorAll('.more-row');
@@ -531,7 +555,7 @@ function renderConnections() {
   $('connectionRows').innerHTML = `
     <div class="row"><span class="chip-icon neutral">${icon('github')}</span><div><strong>GitHub</strong><p><a href="https://github.com/${esc(workspace.repo)}" target="_blank" rel="noopener noreferrer">${esc(workspace.repo)}</a> · <span class="mono">${esc(workspace.path)}</span></p></div><span class="pill ${live.error ? 'warn' : 'good'}">${live.error ? 'Problem' : 'Connected'}</span></div>
     <div class="row"><span class="chip-icon violet">${icon('figma')}</span><div><strong>Figma file</strong><p>${figma}</p></div></div>
-    <div class="row"><span class="chip-icon blue">${icon('commit')}</span><div><strong>Figma is up to date with</strong><p>Change this if your Figma file matches a different commit</p></div>
+    <div class="row"><span class="chip-icon blue">${icon('commit')}</span><div><strong>Comparison baseline</strong><p>Choose a commit to compare; this does not verify Figma.</p></div>
       <select class="select" id="baselineSelect" aria-label="Commit Figma matches">${live.commits.map((c) => `<option value="${esc(c.sha)}" ${c.sha === workspace.syncedSha ? 'selected' : ''}>${esc(short(c.sha))} · ${esc(c.message.slice(0, 40))}</option>`).join('')}${live.commits.some((c) => c.sha === workspace.syncedSha) ? '' : `<option selected>${esc(short(workspace.syncedSha))}</option>`}</select></div>
     <div class="row"><span class="chip-icon green">${icon('plug')}</span><div><strong>Figma plugin</strong><p>Reads this repository and updates the open file after you review it</p></div><a class="button" href="figma-plugin.zip" download>${icon('download')}Download</a></div>`;
   $('openFigma').href = workspace.figmaUrl || 'https://www.figma.com';
@@ -539,6 +563,7 @@ function renderConnections() {
   if (sel) sel.addEventListener('change', async () => {
     workspace.syncedSha = sel.value;
     workspace.confirmedAt = null;
+    workspace.unresolvedCount = 0;
     save(KEYS.workspace, workspace);
     live.synced = await fetchTokens(workspace.repo, workspace.syncedSha, workspace.path).catch(() => null);
     render();
@@ -565,22 +590,39 @@ function validateReceipt(data) {
   if (!data || data.schema !== RECEIPT_SCHEMA) throw new Error('This is not a Venn receipt.');
   if (data.sourceRepo !== workspace.repo || data.sourcePath !== workspace.path) throw new Error('This receipt is for a different repository.');
   if (!/^[0-9a-f]{40}$/.test(String(data.sourceSha))) throw new Error('The receipt has no valid commit.');
-  if (!Array.isArray(data.changes) || !data.changes.length) throw new Error('The receipt lists no changes.');
+  if (!Array.isArray(data.changes) || data.changes.length > 5000) throw new Error('Invalid receipt changes.');
+  if (!Number.isSafeInteger(data.remainingDifferences) || data.remainingDifferences < 0) throw new Error('Receipt must report unresolved differences.');
+  if (data.verification !== 'plugin-readback-only' || typeof data.collectionId !== 'string' || !data.collectionId || typeof data.collection !== 'string' || !data.collection) throw new Error('Receipt is missing its verification or collection identity.');
+  if (data.fileKey !== null && (typeof data.fileKey !== 'string' || !/^[A-Za-z0-9]+$/.test(data.fileKey))) throw new Error('Invalid Figma file identity.');
+  const linked = workspace.figmaUrl?.match(/figma\.com\/(?:design|file|board)\/([A-Za-z0-9]+)/)?.[1];
+  const expectedFile = linked || workspace.verifiedFileKey;
+  if (expectedFile && data.fileKey !== expectedFile) throw new Error('Receipt is for a different Figma file.');
+  if (workspace.verifiedCollectionId && data.collectionId !== workspace.verifiedCollectionId) throw new Error('Receipt is for a different Figma collection.');
+  if (!live.commits.some(c => c.sha === data.sourceSha) || live.commits[0]?.sha !== data.sourceSha) throw new Error('Receipt is not for the latest checked commit. Check GitHub and Figma again.');
   for (const c of data.changes) {
-    if (typeof c.name !== 'string' || c.readBack !== c.after) throw new Error('A change in the receipt was not confirmed by Figma.');
+    if (!c || typeof c.name !== 'string' || !['color','number'].includes(c.type) || c.after === undefined || c.readBack !== c.after) throw new Error('A change in the receipt was not confirmed by Figma.');
   }
-  if (Number.isNaN(new Date(data.appliedAt).getTime())) throw new Error('The receipt has no valid date.');
+  if (typeof data.appliedAt !== 'string' || !Number.isFinite(Date.parse(data.appliedAt)) || Date.parse(data.appliedAt) > Date.now() + 300000) throw new Error('The receipt has no valid date.');
+  if (workspace.confirmedAt && Date.parse(data.appliedAt) < Date.parse(workspace.confirmedAt)) throw new Error('Receipt predates the last recorded verification.');
   return data;
 }
 async function recordReceipt(data) {
   const receipt = validateReceipt(data);
+  if (receipt.fileKey && !workspace.verifiedFileKey && !workspace.figmaUrl?.match(/figma\.com\/(?:design|file|board)\//)) {
+    if (!confirm('Use Figma file ' + (receipt.fileName || receipt.fileKey) + ' and collection ' + receipt.collection + ' as this workspace target?')) throw new Error('Receipt target was not confirmed.');
+  }
   receipts = [receipt, ...receipts.filter((r) => !(r.appliedAt === receipt.appliedAt && r.sourceSha === receipt.sourceSha))].slice(0, 50);
   save(KEYS.receipts, receipts);
+  workspace.unresolvedCount = receipt.remainingDifferences;
+  workspace.confirmedAt = null;
+  if (receipt.fileKey) { workspace.verifiedFileKey = receipt.fileKey; workspace.verifiedCollectionId = receipt.collectionId; }
+  save(KEYS.workspace, workspace);
   if (receipt.remainingDifferences > 0) {
     render();
     toast(`Update recorded. ${receipt.remainingDifferences} other ${receipt.remainingDifferences === 1 ? 'difference was' : 'differences were'} left for later, so Figma still needs review.`);
     return;
   }
+  if (!receipt.fileKey) { render(); toast('Update recorded, but Figma did not expose a file identity. Baseline unchanged.'); return; }
   workspace.syncedSha = receipt.sourceSha;
   workspace.confirmedAt = receipt.appliedAt || new Date().toISOString();
   save(KEYS.workspace, workspace);
@@ -700,7 +742,7 @@ function boot() {
   const hash = location.hash.slice(1);
   showPage(PAGE_NAMES[hash] ? hash : 'changes');
   refresh({ manual: true }).then(() => receiptFromLink(pendingReceipt));
-  pollTimer = setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);
+  pollTimer = setInterval(() => { if (!document.hidden && Date.now() >= retryAt) refresh(); }, POLL_MS);
 }
 
 /* ---------- events ---------- */
